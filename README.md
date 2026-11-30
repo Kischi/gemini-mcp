@@ -218,6 +218,7 @@ All settings live in `.env`. See [`.env.example`](.env.example) for the full lis
 | `GEMINI_API_KEY` | ✅ | — | Google AI Studio key |
 | `ADMIN_PASSWORD_HASH` | ✅ | — | scrypt hash, made with `node server.mjs hash-password` |
 | `IMAGE_WAIT_MS` | | `55000` | How long `generate_image` and `ask_gemini` wait before returning a `job_id`. Keep it under Cloudflare's 100 s limit. |
+| `FILE_RETENTION_DAYS` | | `0` | Delete generated files and finished job records older than this many days. Checked at startup and every 6 hours. `0` keeps everything. |
 | `EXTRA_REDIRECT_URIS` | | — | Comma-separated extra OAuth redirect URIs to accept |
 | `PUBLIC_URL` | | `https://$DOMAIN` | Set by `docker-compose.yml` |
 | `DATA_DIR` / `PORT` | | `/data` / `8080` | Container settings, set in the `Dockerfile` |
@@ -259,6 +260,7 @@ All settings live in `.env`. See [`.env.example`](.env.example) for the full lis
 | Change the Gemini key | `RESET_KEY=1 ./install.sh` |
 | Disk usage | `docker compose exec gemini-mcp du -sh /data/files` |
 | Delete files older than 30 days | `docker compose exec gemini-mcp find /data/files -type f -mtime +30 -delete` |
+| Delete old files automatically | Set `FILE_RETENTION_DAYS=30` in `.env`, then `docker compose up -d` |
 | Back up everything | `docker run --rm -v gemini-mcp-vps_gemini-data:/d -v "$PWD":/b alpine tar czf /b/backup.tgz -C /d .` |
 
 Data lives in the Docker volume `gemini-mcp-vps_gemini-data`. The Compose project name is pinned to `gemini-mcp-vps`, so the volume keeps the same name no matter which folder the repo is in.
@@ -305,6 +307,7 @@ This runs the server against a **fake Gemini API** (`tests/mock_gemini.mjs`), so
 - MCP `initialize` and `tools/list`
 - the slow image path (`job_id` → `check_image` → inline image), `list_jobs`, and file serving
 - `ask_gemini`: inline answers, Google Search sources, follow-ups, model and URL validation, reading this server's own image links, and the slow path (`job_id` → `check_answer`)
+- `FILE_RETENTION_DAYS`: old files and job records are removed at startup, recent ones are kept
 
 To run the server directly without Docker:
 

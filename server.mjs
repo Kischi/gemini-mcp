@@ -64,6 +64,7 @@ const MCP_URL = `${PUBLIC_URL}/mcp`;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH;
 const IMAGE_WAIT_MS = Number(process.env.IMAGE_WAIT_MS || 55_000); // stay under Cloudflare's 100 s
+const FILE_RETENTION_DAYS = Number(process.env.FILE_RETENTION_DAYS || 0); // 0 = keep files forever
 const ACCESS_TTL = 60 * 60 * 1000; // 1 h
 const REFRESH_TTL = 30 * 24 * 60 * 60 * 1000; // 30 days, rotated on use
 const ALLOWED_REDIRECTS = [
@@ -1048,6 +1049,41 @@ setInterval(() => {
   const now = Date.now();
   for (const [k, v] of codes) if (v.exp < now) codes.delete(k);
 }, 60_000).unref();
+
+// Optional retention: delete generated files and finished job records older than FILE_RETENTION_DAYS.
+async function cleanupOldFiles() {
+  if (!(FILE_RETENTION_DAYS > 0)) return;
+  const cutoff = Date.now() - FILE_RETENTION_DAYS * 86_400_000;
+  let files = 0;
+  let jobs = 0;
+  for (const name of await fsp.readdir(FILES)) {
+    const p = path.join(FILES, name);
+    try {
+      const st = await fsp.stat(p);
+      if (st.isFile() && st.mtimeMs < cutoff) {
+        await fsp.unlink(p);
+        files++;
+      }
+    } catch {}
+  }
+  for (const name of await fsp.readdir(JOBS)) {
+    if (!name.endsWith(".json")) continue;
+    const p = path.join(JOBS, name);
+    try {
+      const job = JSON.parse(await fsp.readFile(p, "utf8"));
+      const when = Date.parse(job.finished || job.created || "");
+      if (job.status !== "running" && when < cutoff) {
+        await fsp.unlink(p);
+        jobs++;
+      }
+    } catch {}
+  }
+  if (files || jobs) console.log(`cleanup: removed ${files} file(s) and ${jobs} job record(s) older than ${FILE_RETENTION_DAYS} days`);
+}
+if (FILE_RETENTION_DAYS > 0) {
+  cleanupOldFiles().catch((e) => console.error("cleanup failed:", e));
+  setInterval(() => cleanupOldFiles().catch((e) => console.error("cleanup failed:", e)), 6 * 3_600_000).unref();
+}
 
 server.requestTimeout = 10 * 60_000;
 server.listen(PORT, () => console.log(`gemini-mcp v2 on :${PORT} — ${MCP_URL}`));
