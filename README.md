@@ -101,15 +101,17 @@ Model IDs live at the top of `server.mjs` (`IMAGE_MODELS`, `VIDEO_MODEL`). When 
 ## Install
 
 ```bash
-git clone https://github.com/<you>/gemini-mcp.git
+git clone https://github.com/jpfranca-br/gemini-mcp.git
 cd gemini-mcp
 ./install.sh
 ```
 
+> The repo is private, so the server needs GitHub access to clone it: use a [personal access token](https://github.com/settings/tokens) as the password when `git clone` asks, or add a read-only [deploy key](https://github.com/jpfranca-br/gemini-mcp/settings/keys).
+
 The installer:
 
 1. Installs Docker if needed.
-2. Asks for the **public hostname**, e.g. `gemini.example.com`.
+2. Asks for the **public hostname**, e.g. `gemini.jpfranca.com`.
 3. Asks **where the app should listen** for `cloudflared`:
    - `127.0.0.1:8080` if `cloudflared` runs directly on this host (the default)
    - `<internal-ip>:8080` if `cloudflared` runs in Docker or on another machine
@@ -126,7 +128,7 @@ Go to Cloudflare Zero Trust → **Networks → Tunnels** → your tunnel → **P
 
 | Field | Value |
 |---|---|
-| Subdomain / Domain | e.g. `gemini` / `example.com` |
+| Subdomain / Domain | e.g. `gemini` / `jpfranca.com` |
 | Service type | `HTTP` |
 | URL | the listen address from the install step, e.g. `localhost:8080` |
 
@@ -135,14 +137,14 @@ Go to Cloudflare Zero Trust → **Networks → Tunnels** → your tunnel → **P
 Check it from anywhere:
 
 ```bash
-curl https://gemini.example.com/healthz                              # → ok
-curl https://gemini.example.com/.well-known/oauth-protected-resource  # → JSON
+curl https://gemini.jpfranca.com/healthz                              # → ok
+curl https://gemini.jpfranca.com/.well-known/oauth-protected-resource  # → JSON
 ```
 
 ## Connect Claude
 
 1. Go to **claude.ai → Settings → Connectors → Add custom connector**.
-2. Set the URL to `https://gemini.example.com/mcp`. Leave the OAuth Client ID and Secret fields **empty**.
+2. Set the URL to `https://gemini.jpfranca.com/mcp`. Leave the OAuth Client ID and Secret fields **empty**.
 3. Click **Connect**. A page from your server opens. Type the admin password and click **Allow**.
 4. Turn the connector on in a chat's tools menu.
 
@@ -234,7 +236,7 @@ Your Gemini key, generated files and job history are kept. Afterwards, remove th
 | Symptom | Likely cause / fix |
 |---|---|
 | `install.sh`: *"Not reachable yet"* | The public hostname isn't set up in the tunnel yet, or it points at the wrong address. It has to match `BIND`. |
-| Claude says it couldn't connect or register | Check `curl https://<host>/.well-known/oauth-authorization-server`. Make sure there's no Cloudflare Access policy on the host. Check the logs for `registered OAuth client`. |
+| Claude says it couldn't connect or register | Check `curl https://gemini.jpfranca.com/.well-known/oauth-authorization-server`. Make sure there's no Cloudflare Access policy on the host. Check the logs for `registered OAuth client`. |
 | The consent page says *"Unknown client"* | The client was removed, e.g. after `oauth.json` was deleted. Remove the connector in Claude and add it again. |
 | `Gemini error 401` | The key is invalid or was revoked. Create a new key in AI Studio and run `RESET_KEY=1 ./install.sh`. |
 | `Gemini error 403` or a quota error | Billing isn't enabled, or the model isn't available on your tier. Enable billing on the key's project. |
