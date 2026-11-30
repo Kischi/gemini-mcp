@@ -4,7 +4,7 @@
 // Auth: OAuth 2.1 (Dynamic Client Registration + PKCE S256). Claude registers itself,
 //       you approve once on a login page with your admin password.
 //
-// Tools: generate_image, check_image, generate_video, check_video, list_jobs
+// Tools: generate_image, check_image, generate_video, check_video, ask_gemini, check_answer, list_jobs
 //
 // Routes:
 //   POST /mcp                                     MCP endpoint (Bearer token required)
@@ -90,6 +90,17 @@ const IMAGE_MODELS = {
 };
 const VIDEO_MODEL = "gemini-omni-1.1-flash";
 
+const TEXT_MODELS = {
+  flash: "gemini-3.8-flash", // default: fast, cheap, good for most second opinions
+  argon: "gemini-4-argon", // flagship reasoning model: slower, pricier, for hard questions
+  "flash-lite": "gemini-3.5-flash-lite", // cheapest, for quick checks
+};
+const ASK_SYSTEM =
+  "You are Gemini. Another AI assistant (Claude) is consulting you for an independent second opinion on behalf of its user. " +
+  "Answer directly and concisely. If context is provided, review it critically: say plainly where you disagree, " +
+  "what looks wrong, risky or missing, and what you would do differently. Say how confident you are. " +
+  "Answer in the language of the question.";
+
 // ---------------------------------------------------------------- tools
 
 const TOOLS = [
@@ -155,12 +166,48 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] },
   },
   {
-    name: "list_jobs",
-    description: "List recent image and video jobs (newest first) with status, prompt and links. Use it to find a job_id you lost.",
+    name: "ask_gemini",
+    description:
+      "Ask Google Gemini a question in text, for example to get a second opinion on an answer, a plan, code or a draft. " +
+      "Put the material to review in context. Set google_search to let Gemini search the web and return sources. " +
+      "image_urls lets Gemini look at images (public URLs or links returned by this server). " +
+      "Usually answers directly; if it takes longer than ~55 s it returns a job_id — then call check_answer. " +
+      "Pass previous_interaction_id from an earlier answer to ask a follow-up in the same conversation.",
     inputSchema: {
       type: "object",
       properties: {
-        type: { type: "string", enum: ["image", "video", "all"], default: "all" },
+        question: { type: "string", description: "What to ask Gemini." },
+        context: {
+          type: "string",
+          description: "Optional material for Gemini to consider or critique (a draft, an analysis, code, a plan).",
+        },
+        model: { type: "string", enum: Object.keys(TEXT_MODELS), default: "flash" },
+        google_search: { type: "boolean", default: false, description: "Let Gemini search Google and cite sources." },
+        image_urls: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional images for Gemini to look at: public URLs or links returned by this server.",
+        },
+        previous_interaction_id: {
+          type: "string",
+          description: "interaction_id from an earlier ask_gemini answer, to continue that conversation.",
+        },
+      },
+      required: ["question"],
+    },
+  },
+  {
+    name: "check_answer",
+    description: "Get the result of an ask_gemini job that was returned as still running.",
+    inputSchema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] },
+  },
+  {
+    name: "list_jobs",
+    description: "List recent image, video and answer jobs (newest first) with status, prompt and links. Use it to find a job_id you lost.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["image", "video", "answer", "all"], default: "all" },
         limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
       },
     },
@@ -177,6 +224,10 @@ async function callTool(name, args) {
       return startVideo(args);
     case "check_video":
       return checkVideo(args);
+    case "ask_gemini":
+      return askGemini(args);
+    case "check_answer":
+      return checkAnswer(args);
     case "list_jobs":
       return listJobs(args);
     default:
@@ -422,6 +473,100 @@ async function runVideo(job, setStage) {
     await fsp.rename(dest + ".part", dest);
   }
   return { link: `${PUBLIC_URL}/files/${name}`, links: [`${PUBLIC_URL}/files/${name}`], interaction_id: res.json.id, notes: texts.join(" ") || undefined };
+}
+
+// ---------------------------------------------------------------- text (ask_gemini)
+
+async function askGemini(args) {
+  const alias = args.model || "flash";
+  if (!TEXT_MODELS[alias]) return toolError(`Unknown model ${args.model}`);
+  if (!String(args.question || "").trim()) return toolError("question is required");
+  for (const u of args.image_urls || []) if (!/^https?:\/\//.test(u)) return toolError("image_urls must be http(s)");
+
+  const { job, done } = startJob(
+    "answer",
+    {
+      prompt: args.question,
+      context: args.context,
+      model: alias,
+      google_search: !!args.google_search,
+      image_urls: args.image_urls,
+      previous_interaction_id: args.previous_interaction_id,
+    },
+    runAnswer,
+  );
+
+  const fin = await Promise.race([done, new Promise((ok) => setTimeout(() => ok(null), IMAGE_WAIT_MS))]);
+  if (!fin) {
+    return text({
+      job_id: job.id,
+      status: "running",
+      hint: "Gemini is still thinking. Call check_answer with this job_id in 30–60 seconds.",
+    });
+  }
+  return answerResult(fin);
+}
+
+async function checkAnswer({ job_id }) {
+  const job = await loadJob(job_id);
+  if (!job || job.type !== "answer") return toolError("No such answer job.");
+  if (job.status === "running") return text({ status: "running", hint: "Still thinking — check again in 30 seconds." });
+  return answerResult(job);
+}
+
+function answerResult(job) {
+  if (job.status === "errored") return toolError(job.error);
+  const o = job.output;
+  let answer = o.answer;
+  if (o.sources?.length) answer += "\n\nSources:\n" + o.sources.map((s) => `- ${s.title || s.url}: ${s.url}`).join("\n");
+  return {
+    content: [
+      { type: "text", text: answer },
+      { type: "text", text: JSON.stringify({ job_id: job.id, interaction_id: o.interaction_id, model: o.model }) },
+    ],
+  };
+}
+
+async function runAnswer(job) {
+  const p = job.params;
+  const model = TEXT_MODELS[p.model];
+  const input = [];
+  for (const url of p.image_urls || []) {
+    const img = await loadImage(url);
+    input.push({ type: "image", mime_type: img.mime, data: img.bytes.toString("base64") });
+  }
+  if (p.context) input.push({ type: "text", text: `Context to consider:\n\n${p.context}` });
+  input.push({ type: "text", text: p.prompt });
+
+  const body = { model, input, system_instruction: ASK_SYSTEM };
+  if (p.google_search) body.tools = [{ type: "google_search" }];
+  if (p.previous_interaction_id) body.previous_interaction_id = p.previous_interaction_id;
+
+  const res = await gemini("/interactions", body, 10 * 60_000);
+  if (!res.ok) throw new Error(`Gemini error ${res.status}: ${res.text.slice(0, 1500)}`);
+
+  const { texts, sources } = collectText(res.json);
+  if (!texts.length) throw new Error(`Gemini returned no text (status: ${res.json?.status || "unknown"})`);
+  return { answer: texts.join("\n\n"), sources, interaction_id: res.json.id, model };
+}
+
+// Final answer text plus url_citation annotations (Google Search grounding) from model_output steps.
+function collectText(json) {
+  const texts = [];
+  const seen = new Map();
+  const visit = (b) => {
+    if (b?.type !== "text" || !b.text) return;
+    texts.push(b.text);
+    for (const a of b.annotations || []) {
+      if (a?.type === "url_citation" && a.url && !seen.has(a.url)) seen.set(a.url, { title: a.title, url: a.url });
+    }
+  };
+  for (const s of json?.steps || []) {
+    if (s.type && s.type !== "model_output") continue;
+    for (const c of s.content || []) visit(c);
+  }
+  for (const c of json?.outputs || []) visit(c);
+  return { texts, sources: [...seen.values()] };
 }
 
 // ---------------------------------------------------------------- Gemini helpers

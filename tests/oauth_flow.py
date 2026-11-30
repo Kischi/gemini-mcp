@@ -89,7 +89,7 @@ def rpc(method, params=None, i=1):
     return s, json.loads(b) if b else None
 
 s, r = rpc("initialize", {"protocolVersion": "2025-06-18"}); check("initialize with bearer", s == 200 and r["result"]["serverInfo"]["version"] == "2.0.0")
-s, r = rpc("tools/list"); names = [x["name"] for x in r["result"]["tools"]]; check("tools", names == ["generate_image", "check_image", "generate_video", "check_video", "list_jobs"], str(names))
+s, r = rpc("tools/list"); names = [x["name"] for x in r["result"]["tools"]]; check("tools", names == ["generate_image", "check_image", "generate_video", "check_video", "ask_gemini", "check_answer", "list_jobs"], str(names))
 
 # 7. slow image -> job id -> check_image
 t0 = time.time()
@@ -110,7 +110,36 @@ s, r = rpc("tools/call", {"name": "list_jobs", "arguments": {}})
 jobs = json.loads(r["result"]["content"][0]["text"])["jobs"]
 check("list_jobs", jobs[0]["job_id"] == info["job_id"] and jobs[0]["status"] == "complete")
 
-# 8. revoked/garbage token
+# 8. ask_gemini: quick answer, google search sources, follow-up, slow -> job_id -> check_answer
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "is this right?", "context": "2+2=5"}})
+c = r["result"]["content"]
+check("ask_gemini answers inline", c[0]["text"].startswith("mock answer from gemini-3.8-flash") and "private reasoning" not in c[0]["text"], c[0]["text"])
+meta = json.loads(c[1]["text"])
+check("ask_gemini returns interaction_id", meta["interaction_id"] == "v1_mock_text" and meta["model"] == "gemini-3.8-flash")
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "latest news?", "model": "argon", "google_search": True}})
+a = r["result"]["content"][0]["text"]
+check("ask_gemini with google_search lists sources", "gemini-4-argon" in a and "Sources:" in a and "https://example.com/a" in a, a)
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "and then?", "previous_interaction_id": "v1_prev"}})
+check("ask_gemini follow-up passes previous_interaction_id", "(following v1_prev)" in r["result"]["content"][0]["text"])
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "x", "model": "nope"}})
+check("ask_gemini rejects unknown model", r["result"].get("isError") is True)
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "x", "image_urls": ["file:///etc/passwd"]}})
+check("ask_gemini rejects non-http image_urls", r["result"].get("isError") is True)
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "describe this", "image_urls": [link]}})
+check("ask_gemini reads this server's image links", r["result"]["content"][0]["text"].startswith("mock answer"))
+s, r = rpc("tools/call", {"name": "ask_gemini", "arguments": {"question": "slow and hard question"}})
+info2 = json.loads(r["result"]["content"][0]["text"])
+check("slow answer returns job_id", info2.get("status") == "running", json.dumps(info2))
+time.sleep(4)
+s, r = rpc("tools/call", {"name": "check_answer", "arguments": {"job_id": info2["job_id"]}})
+check("check_answer returns the answer", r["result"]["content"][0]["text"].startswith("mock answer"))
+s, r = rpc("tools/call", {"name": "check_answer", "arguments": {"job_id": info["job_id"]}})
+check("check_answer refuses image jobs", r["result"].get("isError") is True)
+s, r = rpc("tools/call", {"name": "list_jobs", "arguments": {"type": "answer"}})
+jobs = json.loads(r["result"]["content"][0]["text"])["jobs"]
+check("list_jobs type=answer", jobs and all(j["type"] == "answer" for j in jobs) and jobs[0]["prompt"] == "slow and hard question")
+
+# 9. revoked/garbage token
 s, _, _ = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"authorization": "Bearer garbage"})
 check("garbage token 401", s == 401)
 s, _, _ = req("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"authorization": "Bearer " + t["access_token"]})

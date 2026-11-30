@@ -1,6 +1,6 @@
 # gemini-mcp
 
-**Google Gemini image & video generation for Claude.** This is a self-hosted remote MCP connector. You run it on your own server, and Claude can then create and edit images with **Nano Banana** and make videos with sound using **Gemini Omni Flash**. It works from claude.ai on the web, from the desktop app and on mobile.
+**Google Gemini image & video generation for Claude.** This is a self-hosted remote MCP connector. You run it on your own server, and Claude can then create and edit images with **Nano Banana**, make videos with sound using **Gemini Omni Flash**, and ask Gemini for a **second opinion** in text, optionally grounded in Google Search. It works from claude.ai on the web, from the desktop app and on mobile.
 
 - A single file, `server.mjs`, running on **Node.js 22 with no npm dependencies**
 - **OAuth 2.1** sign-in, with dynamic client registration and PKCE. No secret tokens in the URL.
@@ -105,11 +105,19 @@ sequenceDiagram
 | `check_image` | Fetches the result of a slow image job, inline. | `job_id` |
 | `generate_video` | Starts a video job with sound. Can turn an image into a video, or edit or extend a previous video. | `prompt`, `aspect_ratio` (16:9 / 9:16), `resolution` (360p / 720p / 1080p / 4k), `image_url`, `previous_interaction_id` |
 | `check_video` | Returns the job status, and the `.mp4` link once it's done. | `job_id` |
-| `list_jobs` | Lists recent jobs, newest first, with their prompts and links. Useful if a `job_id` was lost. | `type` (image / video / all), `limit` |
+| `ask_gemini` | Asks Gemini a question in text, for example for a second opinion on an answer, a plan, code or a draft. Returns the answer, plus sources when Google Search is on, or a `job_id` if it takes longer than the wait limit. | `question`, `context`, `model`, `google_search`, `image_urls[]`, `previous_interaction_id` |
+| `check_answer` | Fetches the result of a slow `ask_gemini` job. | `job_id` |
+| `list_jobs` | Lists recent jobs, newest first, with their prompts and links. Useful if a `job_id` was lost. | `type` (image / video / answer / all), `limit` |
 
 **Editing and refining:**
 - Pass `previous_interaction_id` from an earlier result to keep refining the same image or video in conversation. For example: *"now make it night"*.
 - `reference_images` accepts public image URLs, including links this server returned earlier. Those are read straight from disk.
+
+**Asking Gemini:**
+- `context` carries the material to review (a draft, an analysis, code). Gemini is told it's giving a second opinion to another assistant, so it points out disagreements, errors and risks, and says how confident it is.
+- `google_search: true` lets Gemini search Google first; the answer ends with a `Sources:` list taken from its citations.
+- `image_urls` lets Gemini look at images, with the same rules as `reference_images`.
+- Pass `previous_interaction_id` from an earlier answer to ask a follow-up without resending the context.
 
 ## Models
 
@@ -119,8 +127,11 @@ sequenceDiagram
 | `nano-banana-pro` | `gemini-3-pro-image` | Best quality, slower. Supports 4K. |
 | `nano-banana-lite` | `gemini-3.1-flash-lite-image` | Cheapest. 1K only. |
 | *(video)* | `gemini-omni-1.1-flash` | Video with native audio. Supports image-to-video, editing and extending. |
+| `flash` *(text, default)* | `gemini-3.8-flash` | `ask_gemini`: fast and cheap, fine for most second opinions |
+| `argon` *(text)* | `gemini-4-argon` | `ask_gemini`: flagship reasoning model, slower and pricier, for hard questions |
+| `flash-lite` *(text)* | `gemini-3.5-flash-lite` | `ask_gemini`: cheapest, for quick checks |
 
-Model IDs live at the top of `server.mjs` (`IMAGE_MODELS`, `VIDEO_MODEL`). When Google renames a model, that's the only place you need to change.
+Model IDs live at the top of `server.mjs` (`IMAGE_MODELS`, `VIDEO_MODEL`, `TEXT_MODELS`). When Google renames a model, that's the only place you need to change.
 
 ## Requirements
 
@@ -190,6 +201,8 @@ Just ask in plain language:
 - *"Use this photo as a reference: https://… and put me at a desk with a Matrix theme."*
 - *"Turn that image into a video with the waves moving and seagull sounds."*
 - *"Make a 9:16 1080p video of a drone shot over Rio at sunrise."*
+- *"Ask Gemini what it thinks of this plan."* This calls `ask_gemini` with the plan as `context`.
+- *"Ask Gemini, with Google search, whether that's still true in 2026."*
 - *"What did I generate today?"* This calls `list_jobs`.
 
 Images show up right in the chat. Videos take one to a few minutes, and Claude checks back and sends the `.mp4` link.
@@ -204,7 +217,7 @@ All settings live in `.env`. See [`.env.example`](.env.example) for the full lis
 | `BIND` | | `127.0.0.1:8080` | Host IP:port published for `cloudflared` |
 | `GEMINI_API_KEY` | ✅ | — | Google AI Studio key |
 | `ADMIN_PASSWORD_HASH` | ✅ | — | scrypt hash, made with `node server.mjs hash-password` |
-| `IMAGE_WAIT_MS` | | `55000` | How long `generate_image` waits before returning a `job_id`. Keep it under Cloudflare's 100 s limit. |
+| `IMAGE_WAIT_MS` | | `55000` | How long `generate_image` and `ask_gemini` wait before returning a `job_id`. Keep it under Cloudflare's 100 s limit. |
 | `EXTRA_REDIRECT_URIS` | | — | Comma-separated extra OAuth redirect URIs to accept |
 | `PUBLIC_URL` | | `https://$DOMAIN` | Set by `docker-compose.yml` |
 | `DATA_DIR` / `PORT` | | `/data` / `8080` | Container settings, set in the `Dockerfile` |
@@ -291,6 +304,7 @@ This runs the server against a **fake Gemini API** (`tests/mock_gemini.mjs`), so
 - refresh token replacement, with the old refresh token rejected
 - MCP `initialize` and `tools/list`
 - the slow image path (`job_id` → `check_image` → inline image), `list_jobs`, and file serving
+- `ask_gemini`: inline answers, Google Search sources, follow-ups, model and URL validation, reading this server's own image links, and the slow path (`job_id` → `check_answer`)
 
 To run the server directly without Docker:
 
@@ -302,7 +316,7 @@ node server.mjs
 
 ## Costs
 
-You pay Google directly for every generation. **Video is billed per second of output** and gets expensive at 1080p and 4K. Set a **budget alert** in Google Cloud Billing for the key's project. The server itself is lightweight and fits on the smallest VPS.
+You pay Google directly for every generation and every `ask_gemini` call (text is cheap; Google Search grounding has its own pricing, see Google's pricing page). **Video is billed per second of output** and gets expensive at 1080p and 4K. Set a **budget alert** in Google Cloud Billing for the key's project. The server itself is lightweight and fits on the smallest VPS.
 
 ## Limitations
 
