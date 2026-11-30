@@ -10,8 +10,39 @@
 
 ---
 
+## TL;DR
+
+**1. Get a Gemini API key**
+- Go to [aistudio.google.com/apikey](https://aistudio.google.com/apikey), click **Create API key**, and copy it. It starts with `AQ.`.
+- For video and 4K images, open the key's project and click **Set up billing**.
+
+**2. Install the server** on a Linux machine that has Cloudflare Tunnel:
+```bash
+git clone https://github.com/jpfranca-br/gemini-mcp.git
+cd gemini-mcp
+./install.sh
+```
+The installer asks for the hostname (`gemini.jpfranca.com`), the listen address (press Enter for `127.0.0.1:8080`), your API key, and an admin password you choose.
+
+**3. Add the hostname to Cloudflare Tunnel**
+- Go to Zero Trust → **Networks → Tunnels** → your tunnel → **Public Hostname → Add**.
+- Hostname: `gemini.jpfranca.com`
+- Service: `HTTP` → `localhost:8080`
+- Don't add a Cloudflare Access policy to this hostname.
+
+Then check it: `curl https://gemini.jpfranca.com/healthz` should print `ok`.
+
+**4. Connect Claude**
+- Go to claude.ai → **Settings → Connectors → Add custom connector**.
+- URL: `https://gemini.jpfranca.com/mcp`. Leave the OAuth fields empty.
+- Click **Connect**, enter your admin password, and click **Allow**.
+- In a chat, turn on the connector and ask: *"make an image of …"* or *"make a video of …"*.
+
+---
+
 ## Contents
 
+- [TL;DR](#tldr)
 - [Why this exists](#why-this-exists)
 - [How it works](#how-it-works)
 - [Tools](#tools)
