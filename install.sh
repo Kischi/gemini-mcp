@@ -36,7 +36,7 @@ say "Settings"
 CUR_DOMAIN="$(get DOMAIN)"
 read -rp "Public hostname you'll route through the tunnel${CUR_DOMAIN:+ [$CUR_DOMAIN]}: " D
 D="${D:-$CUR_DOMAIN}"; D="${D#https://}"; D="${D%%/*}"
-[ -n "$D" ] || die "A hostname is required (e.g. gemini.jpfranca.com)"
+[ -n "$D" ] || die "A hostname is required (e.g. gemini.example.com)"
 set_var DOMAIN "$D"
 
 CUR_BIND="$(get BIND)"; CUR_BIND="${CUR_BIND:-127.0.0.1:8080}"
