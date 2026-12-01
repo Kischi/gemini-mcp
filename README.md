@@ -207,6 +207,18 @@ Just ask in plain language:
 
 Images show up right in the chat. Videos take one to a few minutes, and Claude checks back and sends the `.mp4` link.
 
+## Skills
+
+The server also serves [Agent Skills](https://agentskills.io/specification) through the official MCP [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) (`io.modelcontextprotocol/skills`). Every folder in `skills/` with a `SKILL.md` (frontmatter `name` equal to the folder name, plus a `description`) is listed by `skills/list`, with a manifest of every file (URI, SHA-256, size), and its files are read with `resources/read` at `skill://<name>/<file>`. Skills load at startup: restart the container after changing them.
+
+Included skill:
+
+| Skill | What it does |
+| - | - |
+| `imagens-para-o-gemini` | Lets Claude send a photo the user attached in the chat to Gemini: it uploads it to a folder of the user's Google Drive shared by link (via the Google Drive connector), passes the direct link to the tool, then moves the file out of the shared folder and trashes it. The user's folder is asked once, never hard-coded. |
+
+Skills over MCP need MCP revision **2026-07-28**. The server is dual-era: requests that carry `io.modelcontextprotocol/protocolVersion` in `_meta` (plus the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers) are served statelessly under 2026-07-28, with `server/discover`, `skills/list`, `skills/get` and `resources/read`; clients that open with `initialize` keep working under 2025-11-25 and earlier, without skills.
+
 ## Configuration
 
 All settings live in `.env`. See [`.env.example`](.env.example) for the full list.
@@ -218,6 +230,8 @@ All settings live in `.env`. See [`.env.example`](.env.example) for the full lis
 | `GEMINI_API_KEY` | ✅ | — | Google AI Studio key |
 | `ADMIN_PASSWORD_HASH` | ✅ | — | scrypt hash, made with `node server.mjs hash-password` |
 | `IMAGE_WAIT_MS` | | `55000` | How long `generate_image` and `ask_gemini` wait before returning a `job_id`. Keep it under Cloudflare's 100 s limit. |
+| `SKILLS_DIR` | | `./skills` next to `server.mjs` | Folder of skills served over MCP |
+| `FILE_RETENTION_DAYS` | | `0` | Delete generated files and finished job records older than this many days. Checked at startup and every 6 hours. `0` keeps everything. |
 | `EXTRA_REDIRECT_URIS` | | — | Comma-separated extra OAuth redirect URIs to accept |
 | `PUBLIC_URL` | | `https://$DOMAIN` | Set by `docker-compose.yml` |
 | `DATA_DIR` / `PORT` | | `/data` / `8080` | Container settings, set in the `Dockerfile` |
@@ -259,6 +273,7 @@ All settings live in `.env`. See [`.env.example`](.env.example) for the full lis
 | Change the Gemini key | `RESET_KEY=1 ./install.sh` |
 | Disk usage | `docker compose exec gemini-mcp du -sh /data/files` |
 | Delete files older than 30 days | `docker compose exec gemini-mcp find /data/files -type f -mtime +30 -delete` |
+| Delete old files automatically | Set `FILE_RETENTION_DAYS=30` in `.env`, then `docker compose up -d` |
 | Back up everything | `docker run --rm -v gemini-mcp-vps_gemini-data:/d -v "$PWD":/b alpine tar czf /b/backup.tgz -C /d .` |
 
 Data lives in the Docker volume `gemini-mcp-vps_gemini-data`. The Compose project name is pinned to `gemini-mcp-vps`, so the volume keeps the same name no matter which folder the repo is in.
@@ -305,6 +320,8 @@ This runs the server against a **fake Gemini API** (`tests/mock_gemini.mjs`), so
 - MCP `initialize` and `tools/list`
 - the slow image path (`job_id` → `check_image` → inline image), `list_jobs`, and file serving
 - `ask_gemini`: inline answers, Google Search sources, follow-ups, model and URL validation, reading this server's own image links, and the slow path (`job_id` → `check_answer`)
+- `FILE_RETENTION_DAYS`: old files and job records are removed at startup, recent ones are kept
+- MCP 2026-07-28: `server/discover`, header validation (`-32020`), unsupported versions (`-32022`), missing `_meta` fields, `skills/list` / `skills/get`, and `resources/read` bytes matching each manifest digest; legacy `initialize` clients keep working
 
 To run the server directly without Docker:
 
