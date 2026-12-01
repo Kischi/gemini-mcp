@@ -97,6 +97,33 @@ sequenceDiagram
 - **Videos:** these are always background jobs. `generate_video` returns a `job_id` immediately. The server calls Gemini, waits for the file to be processed, and streams the `.mp4` to disk. `check_video` returns the link once it's done.
 - **Job state** is saved as JSON in `/data/jobs/`. Jobs that were running when the server restarted are marked as failed, so you know to start them again.
 
+**Images from the chat.** Tools take reference images as `http(s)` URLs, and Claude can't hand an attached file to an MCP tool. The [`imagens-para-o-gemini`](#skills) skill, served by this server, bridges that through the user's Google Drive:
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Claude
+    participant D as Google Drive (user's link-shared folder)
+    participant S as gemini-mcp
+    participant G as Gemini API
+
+    U->>C: attaches a photo: "use this as reference"
+    C->>S: skills/list, resources/read (skill imagens-para-o-gemini)
+    C->>D: upload the photo to the shared folder (Google Drive connector)
+    D-->>C: file id
+    C->>S: generate_image(reference_images: [drive.google.com/uc?export=download&id=…])
+    S->>D: GET the direct link
+    D-->>S: photo bytes
+    S->>G: prompt + photo
+    G-->>S: new image
+    S-->>C: inline image + link
+    C->>D: move the photo out of the shared folder, then trash it
+```
+
+- The user names the shared folder once (or lets Claude create one). It is never hard-coded.
+- The photo is reachable by link only while Claude uses it. Moving it out of the shared folder is what cuts access; trashing alone doesn't.
+- The same works for `image_url` in `generate_video` and `image_urls` in `ask_gemini`. Links this server returned earlier need none of this.
+
 ## Tools
 
 | Tool | What it does | Main parameters |
