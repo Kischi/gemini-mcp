@@ -8,6 +8,8 @@
 - Generated files are served from your own server as permanent links that can't be guessed
 - Long jobs run in the background and are polled with `check_*` tools, so they never hit proxy timeouts
 
+> **This is Andre Kischinevsky's fork of [jpfranca-br/gemini-mcp](https://github.com/jpfranca-br/gemini-mcp).** It adds `ask_gemini` (now merged upstream), optional file retention, MCP revision 2026-07-28 and [skills over MCP](#skills). Install from this repository's `main` branch to get all of it. To run it on a **Synology NAS**, see [Install on Synology](#install-on-synology).
+
 ---
 
 ## TL;DR
@@ -18,7 +20,7 @@
 
 **2. Install the server** on a Linux machine that has Cloudflare Tunnel:
 ```bash
-git clone https://github.com/jpfranca-br/gemini-mcp.git
+git clone https://github.com/Kischi/gemini-mcp.git
 cd gemini-mcp
 ./install.sh
 ```
@@ -49,9 +51,11 @@ Then check it: `curl https://gemini.example.com/healthz` should print `ok`.
 - [Models](#models)
 - [Requirements](#requirements)
 - [Install](#install)
+- [Install on Synology](#install-on-synology)
 - [Cloudflare Tunnel](#cloudflare-tunnel)
 - [Connect Claude](#connect-claude)
 - [Using it](#using-it)
+- [Skills](#skills)
 - [Configuration](#configuration)
 - [Security model](#security-model)
 - [Operations](#operations)
@@ -143,12 +147,10 @@ Model IDs live at the top of `server.mjs` (`IMAGE_MODELS`, `VIDEO_MODEL`, `TEXT_
 ## Install
 
 ```bash
-git clone https://github.com/jpfranca-br/gemini-mcp.git
+git clone https://github.com/Kischi/gemini-mcp.git
 cd gemini-mcp
 ./install.sh
 ```
-
-> The repo is private, so the server needs GitHub access to clone it: use a [personal access token](https://github.com/settings/tokens) as the password when `git clone` asks, or add a read-only [deploy key](https://github.com/jpfranca-br/gemini-mcp/settings/keys).
 
 The installer:
 
@@ -163,6 +165,48 @@ The installer:
 7. Prints the connector URL.
 
 It's safe to run again at any time. Your key, password and files are kept.
+
+## Install on Synology
+
+Tested on a DS1522+ with DSM 7.2. Use the terminal over SSH as root (`sudo -i`). DSM has no `git` and doesn't let programs run from `/tmp`, so download the branch as an archive and run scripts with `bash`.
+
+**Before you start:** install **Container Manager** from Package Center, and have your Gemini API key ready.
+
+**1. Download and install**
+```bash
+mkdir -p /volume1/docker && cd /volume1/docker
+wget -O gm.tar.gz https://github.com/Kischi/gemini-mcp/archive/refs/heads/main.tar.gz
+tar xzf gm.tar.gz && mv gemini-mcp-main gemini-mcp && rm gm.tar.gz
+cd gemini-mcp && bash ./install.sh
+```
+When the installer asks where to listen, pick a free port, for example `127.0.0.1:18080` (DSM or other packages may already use 8080). It ends with "App is up" and "Not reachable yet"; the tunnel comes next.
+
+**2. Cloudflare Tunnel in a container**
+- In Cloudflare Zero Trust → **Networks → Tunnels**, create a tunnel and add the public hostname: `gemini.example.com` → `HTTP` → `127.0.0.1:18080` (same port as step 1). Don't add an Access policy.
+- On the tunnel's install page, choose **Docker** and copy only the token (the long value after `--token`, starting with `eyJ`).
+- On the NAS, run these as **separate steps**. First this line alone, then paste the token when asked (nothing is shown):
+  ```bash
+  read -rsp "Tunnel token: " TUNNEL_TOKEN; echo
+  ```
+  Then:
+  ```bash
+  docker run -d --name cloudflared --restart unless-stopped --network host -e TUNNEL_TOKEN="$TUNNEL_TOKEN" cloudflare/cloudflared:latest tunnel --no-autoupdate run
+  unset TUNNEL_TOKEN
+  sleep 10; curl https://gemini.example.com/healthz
+  ```
+  It should print `ok`. If you paste everything at once, `read` swallows the next line as the token.
+
+**3. Connect Claude** as in [Connect Claude](#connect-claude).
+
+**Update to the latest version** (keeps `.env`, your files and logins):
+```bash
+cd /volume1/docker
+wget -O gm.tar.gz https://github.com/Kischi/gemini-mcp/archive/refs/heads/main.tar.gz
+tar xzf gm.tar.gz && cp -r gemini-mcp-main/. gemini-mcp/ && rm -rf gemini-mcp-main gm.tar.gz
+cd gemini-mcp && docker compose up -d --build
+docker compose logs --tail 5 gemini-mcp
+```
+The log should list the skills it serves, e.g. `skills: serving imagens-para-o-gemini`.
 
 ## Cloudflare Tunnel
 
@@ -267,7 +311,7 @@ All settings live in `.env`. See [`.env.example`](.env.example) for the full lis
 |---|---|
 | Follow logs | `docker compose logs -f gemini-mcp` |
 | Restart | `docker compose restart` |
-| Update after `git pull` | `./install.sh` |
+| Update after `git pull` | `./install.sh` (on Synology, see [Install on Synology](#install-on-synology)) |
 | Disconnect every client | `docker compose exec gemini-mcp rm -f /data/oauth.json && docker compose restart` |
 | Change the admin password | `RESET_PASSWORD=1 ./install.sh` |
 | Change the Gemini key | `RESET_KEY=1 ./install.sh` |
