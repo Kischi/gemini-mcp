@@ -36,7 +36,7 @@ Os trabalhos ficam na memória do processo. Se o Claude reiniciar o conector, os
 - **LM Studio** com pelo menos um modelo baixado e o **servidor local ligado**: aba *Developer* → *Start Server* (ou, no terminal, `lms server start`). Para conferir, abra <http://localhost:1234/v1/models> no navegador.
 - **Draw Things** (opcional) com a **API ligada**, como abaixo.
 
-> **Usa o Bionic?** O Bionic (app de agente da mesma empresa do LM Studio) não oferece a API compatível com a OpenAI; a porta que ele abre é interna. Ele pode continuar aberto, mas o conector precisa do servidor do LM Studio: rode `lms server start` (o `lms` fica em `~/.lmstudio/bin/`) ou ligue em *Developer → Start Server*. Os modelos baixados são os mesmos, e o LM Studio carrega o modelo pedido sob demanda.
+> **Usa o Bionic?** O Bionic (app de agente da mesma empresa do LM Studio) tem o próprio servidor. Ligue em *Configurações → API de modelos locais → Servidor de API local*. Ele usa a porta **1235** (não 1234), então configure `LMSTUDIO_URL=http://localhost:1235/v1` nas instruções abaixo. O endereço exato aparece em *URL base*, na mesma tela.
 
 ### Ligar a API do Draw Things
 
