@@ -22,6 +22,8 @@
 
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
+import http from "node:http";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
@@ -117,7 +119,8 @@ const TOOLS = [
           maximum: 1,
           description:
             "img2img only. Classic models (SD 1.5, SDXL, FLUX dev): how much to change the image, 0.4–0.8 (default 0.7). " +
-            "Instruction edit models (Qwen Image Edit, FLUX.2 klein KV): use 1, and write the change as an instruction in prompt.",
+            "Instruction edit models (Qwen Image Edit, FLUX.2 klein KV): use 1, and write the change as an instruction in prompt. " +
+            "Edit models are slow at the app's default steps: pass steps (e.g. 8 with a Lightning LoRA, else 20–30).",
         },
       },
       required: ["prompt"],
@@ -160,6 +163,40 @@ async function callTool(name, args) {
   }
 }
 
+// ---------------------------------------------------------------- HTTP
+
+// node:http instead of fetch: fetch (undici) gives up after 300 s without response headers, and both
+// LM Studio and Draw Things send nothing until the whole answer or image is ready.
+function httpRequest(url, { method = "GET", headers = {}, body, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const data = body === undefined ? undefined : Buffer.from(body);
+    const req = (u.protocol === "https:" ? https : http).request(
+      u,
+      { method, headers: data ? { ...headers, "content-length": data.length } : headers },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          clearTimeout(timer);
+          const status = res.statusCode;
+          resolve({ status, ok: status >= 200 && status < 300, text: Buffer.concat(chunks).toString("utf8") });
+        });
+        res.on("error", fail);
+      },
+    );
+    const timer = setTimeout(() => {
+      req.destroy(Object.assign(new Error("timeout"), { name: "TimeoutError" }));
+    }, timeoutMs);
+    function fail(e) {
+      clearTimeout(timer);
+      reject(e);
+    }
+    req.on("error", fail);
+    req.end(data);
+  });
+}
+
 // ---------------------------------------------------------------- LM Studio
 
 async function lmstudio(path, { method = "GET", body, timeoutMs = 15_000, root = BASE } = {}) {
@@ -167,20 +204,15 @@ async function lmstudio(path, { method = "GET", body, timeoutMs = 15_000, root =
   if (API_KEY) headers.authorization = `Bearer ${API_KEY}`;
   let res;
   try {
-    res = await fetch(root + path, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    res = await httpRequest(root + path, { method, headers, body: body ? JSON.stringify(body) : undefined, timeoutMs });
   } catch (e) {
     if (e.name === "TimeoutError") throw new Error(`LM Studio did not answer within ${Math.round(timeoutMs / 1000)} s.`);
     throw new Error(
-      `Could not reach LM Studio at ${BASE} (${e.cause?.code || e.message}). ` +
+      `Could not reach LM Studio at ${BASE} (${e.code || e.message}). ` +
         "Open LM Studio, go to the Developer tab and start the server (or run: lms server start).",
     );
   }
-  const raw = await res.text();
+  const raw = res.text;
   let json;
   try {
     json = JSON.parse(raw);
@@ -423,20 +455,24 @@ async function runImage(job) {
   const started = Date.now();
   let res;
   try {
-    res = await fetch(DT_BASE + route, {
+    res = await httpRequest(DT_BASE + route, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      timeoutMs: TIMEOUT_MS,
     });
   } catch (e) {
-    if (e.name === "TimeoutError") throw new Error(`Draw Things did not finish within ${TIMEOUT_MS / 1000} s.`);
+    if (e.name === "TimeoutError")
+      throw new Error(
+        `Draw Things did not finish within ${TIMEOUT_MS / 1000} s (it may still be drawing in the app). ` +
+          "Use fewer steps or a smaller size, or raise LMSTUDIO_TIMEOUT_SECONDS.",
+      );
     throw new Error(
-      `Could not reach Draw Things at ${DT_BASE} (${e.cause?.code || e.message}). In Draw Things, open the ` +
+      `Could not reach Draw Things at ${DT_BASE} (${e.code || e.message}). In Draw Things, open the ` +
         "settings, turn on API Server with protocol HTTP and port 7860, and keep the app open.",
     );
   }
-  const raw = await res.text();
+  const raw = res.text;
   if (!res.ok) throw new Error(`Draw Things error ${res.status}: ${raw.slice(0, 1000)}`);
   let json;
   try {
