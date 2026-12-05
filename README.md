@@ -429,3 +429,7 @@ You pay Google directly for every generation and every `ask_gemini` call (text i
     ├── mock_gemini.mjs   # fake Gemini Interactions API
     └── oauth_flow.py     # test script
 ```
+
+## Local models (LM Studio and Draw Things)
+
+[`local-models-mcp/`](local-models-mcp/README.md) is a separate, local stdio connector that lets Claude delegate text tasks to LM Studio and generate images with Draw Things on your own computer. No OAuth, no Docker. Instructions (in Portuguese) are in its README.
