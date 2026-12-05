@@ -30,7 +30,7 @@ O modelo local só vê o que vai em `task` e `context`: não vê a conversa, os 
 - **Modelos de edição por instrução** (Qwen Image Edit 2511, FLUX.2 [klein] 9B KV): mande `image_path`, `strength: 1` e a mudança em forma de ordem no `prompt` ("deixe a maçã verde"). O modelo usa a imagem como referência e muda só o que foi pedido.
 - **Modelos clássicos** (SD 1.5, SDXL, FLUX dev): mande `image_path` e `strength` entre 0,4 e 0,8, e descreva no `prompt` a imagem final inteira. Quanto maior o strength, mais ela muda.
 
-Testado em 05/12/2026: com o FLUX.3 [klein] Base, que não é um modelo de edição, a edição devolveu quase a mesma imagem com qualquer strength. Edição com várias imagens de referência só funciona pela API gRPC do Draw Things, que este conector não usa. Com modelos de referência, a imagem que está na tela do app pode entrar na geração, então mantenha a tela limpa.
+Testado em 05/12/2026 num Mac mini de 64 GB: com o **Qwen Image Edit 2511**, `strength: 1` e `steps: 20`, "Make the apple green. Keep everything else the same." deixou só a maçã verde, e "Turn this into a watercolor painting" virou aquarela. Cada edição levou cerca de 2 minutos em 512×512. Já com o FLUX.3 [klein] Base, que não é um modelo de edição, a edição devolveu quase a mesma imagem com qualquer strength. Edição com várias imagens de referência só funciona pela API gRPC do Draw Things, que este conector não usa. Com modelos de referência, a imagem que está na tela do app pode entrar na geração, então mantenha a tela limpa.
 
 Gerar imagem costuma levar de 20 s a alguns minutos num Mac, então o normal é o `generate_image` devolver um `job_id` e o Claude chamar `check_job` depois. As imagens ficam em `~/Pictures/Claude Draw Things`.
 
