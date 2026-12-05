@@ -4,7 +4,13 @@ import http from "node:http";
 const PORT = Number(process.env.PORT || 9556), DELAY = Number(process.env.DELAY || 3000), KEY = process.env.API_KEY || "";
 http.createServer(async (req, res) => {
   const send = (s, b) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(b)); };
-  if (KEY && req.url.startsWith("/v1/") && req.headers.authorization !== `Bearer ${KEY}`) return send(401, { error: { message: "bad token" } });
+  if (KEY && (req.url.startsWith("/v1/") || req.url.startsWith("/api/")) && req.headers.authorization !== `Bearer ${KEY}`) return send(401, { error: { message: "bad token" } });
+  if (req.method === "GET" && req.url === "/api/v0/models" && !process.env.NO_NATIVE)
+    return send(200, { object: "list", data: [
+      { id: "text-embedding-nomic", type: "embeddings", state: "not-loaded" },
+      { id: "qwen3-8b", type: "llm", state: "not-loaded" },
+      { id: "gemma-3-12b", type: "llm", state: "loaded" },
+      { id: "missing-model", type: "llm", state: "loaded" } ] });
   if (req.method === "GET" && req.url === "/v1/models")
     return send(200, { object: "list", data: [{ id: "text-embedding-nomic" }, { id: "qwen3-8b" }, { id: "gemma-3-12b" }] });
   if (req.method === "POST" && req.url === "/v1/chat/completions") {

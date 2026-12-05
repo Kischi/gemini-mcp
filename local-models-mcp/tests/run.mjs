@@ -39,10 +39,10 @@ try {
   check("tools/list", ["generate_image", "delegate", "check_job", "list_models", "list_jobs"].every((t) => tools.includes(t)));
 
   const models = JSON.parse(txt(await call("list_models")));
-  check("list_models skips embeddings for default", models.default_model === "qwen3-8b" && models.models.length === 3);
+  check("list_models: default is the loaded chat model", models.default_model === "gemma-3-12b" && models.models.length === 4 && models.models[1].state === "not-loaded");
 
   const fast = await call("delegate", { task: "resuma isto", context: "texto longo" });
-  check("delegate fast answer, default model", /ECHO\[qwen3-8b\]/.test(fast.content[0].text) && /<context>\ntexto longo/.test(fast.content[0].text));
+  check("delegate fast answer, default model", /ECHO\[gemma-3-12b\]/.test(fast.content[0].text) && /<context>\ntexto longo/.test(fast.content[0].text));
 
   const sys = await call("delegate", { task: "oi", model: "gemma-3-12b", system: "Seja breve agora" });
   check("delegate honours model and system", /ECHO\[gemma-3-12b\] system=Seja breve agora/.test(sys.content[0].text));
@@ -61,7 +61,10 @@ try {
   check("check_job while running", still.status === "running");
   await new Promise((r) => setTimeout(r, 3000));
   const fin = await call("check_job", { job_id: slow.job_id });
-  check("check_job after finish", /ECHO\[qwen3-8b\].*slow task/.test(fin.content[0].text));
+  check("check_job after finish", /ECHO\[gemma-3-12b\].*slow task/.test(fin.content[0].text));
+
+  const unloaded = await call("delegate", { task: "x", model: "qwen3-8b" });
+  check("refuses a model that is not loaded", unloaded.isError && /not loaded/.test(txt(unloaded)));
 
   const bad = await call("delegate", { task: "x", model: "missing-model" });
   check("LM Studio error surfaces as tool error", bad.isError && /404/.test(txt(bad)));

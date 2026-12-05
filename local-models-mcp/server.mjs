@@ -13,6 +13,8 @@
 //   LMSTUDIO_DEFAULT_MODEL  model id used when delegate gets no model (default: first loaded chat model)
 //   LMSTUDIO_WAIT_SECONDS   how long delegate waits before returning a job_id   (default 50)
 //   LMSTUDIO_TIMEOUT_SECONDS hard limit for one generation                    (default 1800)
+//   LMSTUDIO_ALLOW_LOAD     "1" lets delegate use a model that is not loaded yet (LM Studio then loads it,
+//                           which can take most of the RAM). Default: only models already loaded.
 //   DRAWTHINGS_URL          Draw Things HTTP API server                         (default http://localhost:7860)
 //   DRAWTHINGS_OUTPUT_DIR   where generated images are saved   (default ~/Pictures/Claude Draw Things)
 //
@@ -30,6 +32,7 @@ const DEFAULT_MODEL = process.env.LMSTUDIO_DEFAULT_MODEL || "";
 const WAIT_MS = num(process.env.LMSTUDIO_WAIT_SECONDS, 50) * 1000;
 const TIMEOUT_MS = num(process.env.LMSTUDIO_TIMEOUT_SECONDS, 1800) * 1000;
 const MAX_JOBS = 50;
+const ALLOW_LOAD = process.env.LMSTUDIO_ALLOW_LOAD === "1";
 const DT_BASE = (process.env.DRAWTHINGS_URL || "http://localhost:7860").replace(/\/+$/, "");
 const DT_OUT = process.env.DRAWTHINGS_OUTPUT_DIR || path.join(os.homedir(), "Pictures", "Claude Draw Things");
 const INLINE_MAX = 1_500_000; // bytes of PNG shown inline in the chat; larger images are only saved to disk
@@ -151,12 +154,12 @@ async function callTool(name, args) {
 
 // ---------------------------------------------------------------- LM Studio
 
-async function lmstudio(path, { method = "GET", body, timeoutMs = 15_000 } = {}) {
+async function lmstudio(path, { method = "GET", body, timeoutMs = 15_000, root = BASE } = {}) {
   const headers = { "content-type": "application/json" };
   if (API_KEY) headers.authorization = `Bearer ${API_KEY}`;
   let res;
   try {
-    res = await fetch(BASE + path, {
+    res = await fetch(root + path, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -183,27 +186,63 @@ async function lmstudio(path, { method = "GET", body, timeoutMs = 15_000 } = {})
 
 const isChatModel = (id) => !/embed/i.test(id);
 
+// Models with their load state. LM Studio's native REST API (/api/v0/models) says which are loaded;
+// if it is not there (another OpenAI-compatible server), fall back to /v1/models with state unknown.
 async function fetchModels() {
+  try {
+    const json = await lmstudio("/api/v0/models", { root: BASE.replace(/\/v1$/, "") });
+    if (Array.isArray(json?.data))
+      return json.data
+        .filter((m) => m.id)
+        .map((m) => ({
+          id: m.id,
+          kind: m.type === "embeddings" || !isChatModel(m.id) ? "embedding" : "chat",
+          state: m.state === "loaded" ? "loaded" : "not-loaded",
+        }));
+  } catch (e) {
+    if (/Could not reach/.test(e.message)) throw e;
+  }
   const json = await lmstudio("/models");
-  return (json?.data || []).map((m) => m.id).filter(Boolean);
+  return (json?.data || [])
+    .filter((m) => m.id)
+    .map((m) => ({ id: m.id, kind: isChatModel(m.id) ? "chat" : "embedding", state: "unknown" }));
 }
 
+const loadHint =
+  "Load it yourself in LM Studio or Bionic first (pick a size that fits in free memory), or set " +
+  "LMSTUDIO_ALLOW_LOAD=1 to let the connector load models on demand.";
+
 async function resolveModel(asked) {
-  if (asked) return asked;
-  if (DEFAULT_MODEL) return DEFAULT_MODEL;
-  const chat = (await fetchModels()).filter(isChatModel);
-  if (!chat.length) throw new Error("LM Studio lists no chat models. Load or download one in LM Studio first.");
-  return chat[0];
+  const models = await fetchModels();
+  const chat = models.filter((m) => m.kind === "chat");
+  const wanted = asked || DEFAULT_MODEL;
+  if (wanted) {
+    const m = models.find((x) => x.id === wanted);
+    if (m?.state === "not-loaded" && !ALLOW_LOAD)
+      throw new Error(`Model ${wanted} is not loaded, and loading it can use most of this computer's memory. ${loadHint}`);
+    return wanted;
+  }
+  const loaded = chat.find((m) => m.state === "loaded") || chat.find((m) => m.state === "unknown");
+  if (loaded) return loaded.id;
+  if (chat.length && ALLOW_LOAD) return chat[0].id;
+  throw new Error(chat.length ? `No chat model is loaded. ${loadHint}` : "LM Studio lists no chat models. Download one first.");
 }
 
 async function listModels() {
-  const ids = await fetchModels();
-  let def = DEFAULT_MODEL || ids.find(isChatModel) || null;
+  const models = await fetchModels();
+  const chat = models.filter((m) => m.kind === "chat");
+  const def =
+    DEFAULT_MODEL || (chat.find((m) => m.state === "loaded") || chat.find((m) => m.state === "unknown"))?.id || null;
   return text({
     base_url: BASE,
     default_model: def,
-    models: ids.map((id) => ({ id, kind: isChatModel(id) ? "chat" : "embedding" })),
-    hint: ids.length ? undefined : "No models listed. Load or download a model in LM Studio.",
+    allow_load: ALLOW_LOAD,
+    models,
+    hint: models.length
+      ? ALLOW_LOAD
+        ? undefined
+        : "delegate only uses models whose state is loaded (or unknown)."
+      : "No models listed. Download a model in LM Studio.",
   });
 }
 
@@ -459,8 +498,22 @@ async function handleRpc(msg) {
 
 const write = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
+let inFlight = 0;
+let stdinEnded = false;
+const maybeExit = () => stdinEnded && inFlight === 0 && process.exit(0);
+
 readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", async (line) => {
   if (!line.trim()) return;
+  inFlight++;
+  try {
+    await handleLine(line);
+  } finally {
+    inFlight--;
+    maybeExit();
+  }
+});
+
+async function handleLine(line) {
   let payload;
   try {
     payload = JSON.parse(line);
@@ -475,6 +528,10 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line
     const reply = await handleRpc(payload);
     if (reply) write(reply);
   }
+}
+// Client closed stdin: finish the requests already received, then exit (running jobs are dropped).
+process.stdin.on("end", () => {
+  stdinEnded = true;
+  maybeExit();
 });
-process.stdin.on("end", () => process.exit(0));
 log(`ready, LM Studio at ${BASE}, Draw Things at ${DT_BASE}`);

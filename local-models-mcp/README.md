@@ -102,12 +102,13 @@ claude mcp add local-models --scope user \
 | `LMSTUDIO_URL` | `http://localhost:1234/v1` | Endereço da API. Use outro host/porta se o LM Studio estiver em outra máquina da rede. |
 | `LMSTUDIO_API_KEY` | vazio | Token, se você ligou a exigência de autenticação no servidor do LM Studio. |
 | `LMSTUDIO_DEFAULT_MODEL` | primeiro modelo de chat listado | Modelo usado quando o Claude não escolhe um. Ex.: `qwen/qwen3-8b`. |
+| `LMSTUDIO_ALLOW_LOAD` | vazio (desligado) | Com `1`, o `delegate` pode pedir um modelo que ainda não está carregado, e o LM Studio carrega na hora. Desligado por segurança: um modelo grande pode ocupar quase toda a memória e travar o Mac. |
 | `LMSTUDIO_WAIT_SECONDS` | `50` | Quanto o `delegate` espera antes de devolver um `job_id`. |
 | `LMSTUDIO_TIMEOUT_SECONDS` | `1800` | Limite de uma geração (texto ou imagem). |
 | `DRAWTHINGS_URL` | `http://localhost:7860` | Endereço da API HTTP do Draw Things. |
 | `DRAWTHINGS_OUTPUT_DIR` | `~/Pictures/Claude Draw Things` | Pasta onde as imagens são salvas. |
 
-Se o LM Studio estiver com carregamento sob demanda (JIT) ligado, pedir um `model` que não está carregado faz o LM Studio carregá-lo, o que pode levar alguns minutos na primeira vez; é para isso que existe o `check_job`.
+Por padrão, o conector **só usa modelos que já estão carregados** no LM Studio ou no Bionic. Se você pedir um modelo que não está carregado, ele recusa e avisa, em vez de deixar o LM Studio carregar outro modelo grande ao lado do que já está na memória. Antes de usar, carregue um modelo que caiba com folga na RAM livre. Se ligar `LMSTUDIO_ALLOW_LOAD=1`, o primeiro carregamento pode levar alguns minutos; é para isso que existe o `check_job`.
 
 ## Como pedir ao Claude
 
