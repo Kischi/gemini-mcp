@@ -95,7 +95,8 @@ const TOOLS = [
     description:
       "Generate an image locally with Draw Things (its HTTP API server must be on). Uses the model, sampler and " +
       "settings selected in the app unless given here. Pass image_path to transform an existing image (img2img). " +
-      "Saves PNG files to disk and shows them inline when small enough. Usually returns a job_id: call check_job.",
+      "Saves PNG files to disk and shows them inline when small enough. Usually returns a job_id: call check_job. " +
+      "To edit with an instruction (\"make the apple green\"), the app must have an edit model selected, such as Qwen Image Edit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -110,7 +111,14 @@ const TOOLS = [
         sampler: { type: "string", description: "Sampler name as shown in Draw Things, e.g. DPM++ 2M Karras." },
         batch_count: { type: "integer", minimum: 1, maximum: 4, default: 1 },
         image_path: { type: "string", description: "Absolute path of a local PNG/JPEG to transform (img2img)." },
-        strength: { type: "number", minimum: 0, maximum: 1, description: "img2img only: how much to change the image (default 0.7)." },
+        strength: {
+          type: "number",
+          minimum: 0,
+          maximum: 1,
+          description:
+            "img2img only. Classic models (SD 1.5, SDXL, FLUX dev): how much to change the image, 0.4–0.8 (default 0.7). " +
+            "Instruction edit models (Qwen Image Edit, FLUX.2 klein KV): use 1, and write the change as an instruction in prompt.",
+        },
       },
       required: ["prompt"],
     },
