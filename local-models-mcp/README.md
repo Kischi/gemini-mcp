@@ -19,7 +19,7 @@ O resultado volta para o Claude, que revisa antes de usar.
 | Ferramenta | O que faz |
 |---|---|
 | `delegate` | Envia uma tarefa ao modelo local. Parâmetros: `task` (obrigatório), `context`, `model`, `system`, `temperature`, `max_tokens`, `include_reasoning`. Se o modelo demorar mais que ~50 s, devolve um `job_id`. |
-| `generate_image` | Gera imagem no Draw Things. Parâmetros: `prompt` (obrigatório), `negative_prompt`, `width`, `height`, `steps`, `guidance_scale`, `seed`, `model`, `sampler`, `batch_count`, e `image_path` + `strength` para transformar uma imagem existente. O que não for passado usa o que está selecionado no app. Salva PNG em disco e mostra na conversa. |
+| `generate_image` | Gera imagem no Draw Things. Parâmetros: `prompt` (obrigatório), `negative_prompt`, `width`, `height`, `steps`, `guidance_scale`, `seed`, `model`, `sampler`, `batch_count`, e `image_path` + `strength` para transformar uma imagem existente. Modelo, tamanho, passos, sampler e guidance não informados usam o que está selecionado no app; prompt, prompt negativo, seed (aleatória se não vier) e strength vão sempre, para a imagem que está na tela do app não vazar para o resultado. Salva PNG em disco e mostra na conversa. |
 | `check_job` | Busca o resultado de um `delegate` ou `generate_image` que devolveu `job_id`. |
 | `list_models` | Lista os modelos do LM Studio (`GET /v1/models`) e diz qual é o padrão. |
 | `list_jobs` | Lista os últimos trabalhos, para achar um `job_id` perdido. |

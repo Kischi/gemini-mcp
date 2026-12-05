@@ -80,7 +80,8 @@ try {
   const meta = JSON.parse(img.content.at(-1).text);
   check("generate_image inline + saved", img.content[0].type === "image" && fs.existsSync(meta.files[0]));
   const sent = await (await fetch("http://localhost:9556/last-image-body")).json();
-  check("only given settings are sent", sent.route === "/sdapi/v1/txt2img" && sent.width === 512 && sent.steps === 8 && !("height" in sent) && !("model" in sent));
+  check("only given settings are sent", sent.route === "/sdapi/v1/txt2img" && sent.width === 512 && sent.steps === 8 && !("height" in sent) && !("model" in sent)
+    && sent.strength === 1 && sent.negative_prompt === "" && Number.isInteger(sent.seed) && sent.seed >= 0 && meta.seed === sent.seed);
   const i2i = await call("generate_image", { prompt: "make it blue", image_path: meta.files[0], batch_count: 2 });
   const sent2 = await (await fetch("http://localhost:9556/last-image-body")).json();
   check("img2img route, strength, init image", sent2.route === "/sdapi/v1/img2img" && sent2.strength === 0.7 && sent2.init_images[0] > 0);

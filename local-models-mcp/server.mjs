@@ -105,7 +105,7 @@ const TOOLS = [
         height: { type: "integer", minimum: 64, maximum: 4096, description: "Multiple of 64. Default: the app's setting." },
         steps: { type: "integer", minimum: 1, maximum: 150 },
         guidance_scale: { type: "number", minimum: 0, maximum: 50, description: "CFG / text guidance." },
-        seed: { type: "integer", description: "Fixed seed for reproducible results; omit or -1 for random." },
+        seed: { type: "integer", description: "Fixed seed for reproducible results; omit or -1 for a random one (returned in the result)." },
         model: { type: "string", description: "Model file name as Draw Things knows it, e.g. sd_xl_base_1.0_f16.ckpt." },
         sampler: { type: "string", description: "Sampler name as shown in Draw Things, e.g. DPM++ 2M Karras." },
         batch_count: { type: "integer", minimum: 1, maximum: 4, default: 1 },
@@ -395,9 +395,12 @@ async function generateImage(args) {
 
 async function runImage(job) {
   const p = job.params;
-  // Only send what was asked: anything left out keeps the value selected in the Draw Things app.
-  const body = { prompt: p.prompt };
-  for (const k of ["negative_prompt", "width", "height", "steps", "guidance_scale", "seed", "model", "sampler", "batch_count"])
+  // Model, size, steps, sampler and guidance left out keep the values selected in the Draw Things app.
+  // Prompt, negative prompt, seed and strength are always sent: the app's own values would leak the
+  // picture on its canvas (strength < 1), its fixed seed and its current negative prompt into this request.
+  const seed = Number.isInteger(p.seed) && p.seed >= 0 ? p.seed : crypto.randomInt(0, 2 ** 31);
+  const body = { prompt: p.prompt, negative_prompt: p.negative_prompt ?? "", seed, strength: 1 };
+  for (const k of ["width", "height", "steps", "guidance_scale", "model", "sampler", "batch_count"])
     if (p[k] !== undefined && p[k] !== null) body[k] = p[k];
   let route = "/sdapi/v1/txt2img";
   if (p.image_path) {
@@ -444,7 +447,7 @@ async function runImage(job) {
     await fsp.writeFile(file, Buffer.from(b64.replace(/^data:image\/\w+;base64,/, ""), "base64"));
     files.push(file);
   }
-  return { files, seconds: Math.round((Date.now() - started) / 100) / 10 };
+  return { files, seed, seconds: Math.round((Date.now() - started) / 100) / 10 };
 }
 
 async function imageResult(job) {
@@ -453,7 +456,7 @@ async function imageResult(job) {
     const bytes = await fsp.readFile(f).catch(() => null);
     if (bytes && bytes.length <= INLINE_MAX) content.push({ type: "image", data: bytes.toString("base64"), mimeType: "image/png" });
   }
-  content.push({ type: "text", text: JSON.stringify({ job_id: job.id, files: job.output.files, seconds: job.output.seconds }) });
+  content.push({ type: "text", text: JSON.stringify({ job_id: job.id, files: job.output.files, seed: job.output.seed, seconds: job.output.seconds }) });
   return { content };
 }
 
