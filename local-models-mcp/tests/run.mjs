@@ -39,7 +39,7 @@ try {
   check("tools/list", ["generate_image", "delegate", "check_job", "list_models", "list_jobs"].every((t) => tools.includes(t)));
 
   const models = JSON.parse(txt(await call("list_models")));
-  check("list_models: default is the loaded chat model", models.default_model === "gemma-3-12b" && models.models.length === 4 && models.models[1].state === "not-loaded");
+  check("list_models: default is the loaded chat model", models.default_model === "gemma-3-12b" && models.models.length === 5 && models.models[2].state === "not-loaded" && models.models[0].kind === "other");
 
   const fast = await call("delegate", { task: "resuma isto", context: "texto longo" });
   check("delegate fast answer, default model", /ECHO\[gemma-3-12b\]/.test(fast.content[0].text) && /<context>\ntexto longo/.test(fast.content[0].text));

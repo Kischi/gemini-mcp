@@ -7,6 +7,7 @@ http.createServer(async (req, res) => {
   if (KEY && (req.url.startsWith("/v1/") || req.url.startsWith("/api/")) && req.headers.authorization !== `Bearer ${KEY}`) return send(401, { error: { message: "bad token" } });
   if (req.method === "GET" && req.url === "/api/v0/models" && !process.env.NO_NATIVE)
     return send(200, { object: "list", data: [
+      { id: "phonon-40m-multilingual", type: "llm", publisher: "model-extension-pack", state: "loaded" },
       { id: "text-embedding-nomic", type: "embeddings", state: "not-loaded" },
       { id: "qwen3-8b", type: "llm", state: "not-loaded" },
       { id: "gemma-3-12b", type: "llm", state: "loaded" },

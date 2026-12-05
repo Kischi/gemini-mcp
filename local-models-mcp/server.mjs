@@ -196,7 +196,14 @@ async function fetchModels() {
         .filter((m) => m.id)
         .map((m) => ({
           id: m.id,
-          kind: m.type === "embeddings" || !isChatModel(m.id) ? "embedding" : "chat",
+          // Only llm/vlm can chat. Bionic's "model-extension-pack" (voice models such as phonon) report
+          // type llm and state loaded but are refused by /v1/chat/completions.
+          kind:
+            (m.type === "llm" || m.type === "vlm") && m.publisher !== "model-extension-pack" && isChatModel(m.id)
+              ? "chat"
+              : m.type === "embeddings"
+                ? "embedding"
+                : "other",
           state: m.state === "loaded" ? "loaded" : "not-loaded",
         }));
   } catch (e) {
