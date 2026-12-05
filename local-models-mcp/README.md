@@ -26,6 +26,10 @@ O resultado volta para o Claude, que revisa antes de usar.
 
 O modelo local só vê o que vai em `task` e `context`: não vê a conversa, os arquivos nem as ferramentas do Claude. Blocos `<think>…</think>` de modelos de raciocínio (Qwen3, DeepSeek-R1) são retirados da resposta; peça `include_reasoning: true` para vê-los.
 
+**Limites conhecidos do Draw Things** (testado em 05/12/2026 com o FLUX.3 Klein):
+- A edição (`image_path`) devolveu quase a mesma imagem de entrada, com qualquer `strength`. Esse modelo parece usar a imagem enviada como referência, não como ponto de partida. Com outros modelos (SD/SDXL/FLUX dev), isso ainda não foi testado.
+- Com o Klein, a imagem que está na tela do app pode entrar como referência na geração. Mantenha a tela do app limpa ao usar o conector.
+
 Gerar imagem costuma levar de 20 s a alguns minutos num Mac, então o normal é o `generate_image` devolver um `job_id` e o Claude chamar `check_job` depois. As imagens ficam em `~/Pictures/Claude Draw Things`.
 
 Os trabalhos ficam na memória do processo. Se o Claude reiniciar o conector, os `job_id` antigos somem.
